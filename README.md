@@ -41,3 +41,24 @@ support and SDK access for the exact camera and firmware before purchase.
 Keep personal footage and camera credentials local.
 
 [Original project discussion](https://chatgpt.com/share/6b017feb-1a1c-83ec-a078-b163ec1fc0e7)
+
+## Website and hosting
+
+Preview the website from the project folder:
+
+```sh
+mkdir -p dist
+cp web/index.html web/styles.css web/demo.js web/motion.mp4 dist/
+.venv/bin/python -m http.server 8765 --bind 127.0.0.1 --directory dist
+```
+
+Open http://127.0.0.1:8765. Press Control+C in Terminal when finished.
+The website shows the sample and its recorded motion interval. The Python
+detector still runs locally from the command line.
+
+Vercel requires users to be 16 or older. An eligible adult managing hosting
+can import the GitHub repository, using its root directory. The checked-in
+`vercel.json` selects only the website and synthetic video for deployment.
+After deploying, add `eldercam.live` in the project's **Settings → Domains**
+and copy the exact DNS records Vercel displays into Hostinger. Verify the
+domain in Vercel after DNS updates.
