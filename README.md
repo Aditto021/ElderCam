@@ -171,7 +171,7 @@ When enabled, Google sign-in replaces dashboard passwords. ElderCam verifies the
 
 ### Hosted deployment
 
-Run one ElderCam instance on a Linux x86-64 server. The [Dockerfile](Dockerfile) packages the site, the API, and the CPU inference tools. Mount persistent volumes at `/app/data` and `/app/models`, and set `detection.device` to `cpu` in the hosted settings unless the server has a supported Intel GPU. Keep the settings file on the server volume. The container runs as user `10001`.
+Run one ElderCam instance on a Linux x86-64 or ARM64 server. The [Dockerfile](Dockerfile) packages the site, the API, and the CPU inference tools, and the [container workflow](.github/workflows/container.yml) verifies both architectures. Mount persistent volumes at `/app/data` and `/app/models`, and set `detection.device` to `cpu` in the hosted settings unless the server has a supported Intel GPU. Keep the settings file on the server volume. The container runs as user `10001`.
 
 Point the HTTPS reverse proxy for `eldercam.live` at the ElderCam service on port `8000` and forward WebSocket upgrades, the original `Host`, and `X-Forwarded-Proto`. The welcome page loads from `/`, the camera setup from `/connect`, and the signed-in camera dashboard from `/dashboard`.
 
