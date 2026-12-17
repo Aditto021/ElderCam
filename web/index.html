@@ -3,42 +3,87 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Try ElderCam’s motion detection prototype with a synthetic sample video.">
-  <title>ElderCam — Motion demo</title>
+  <meta name="description" content="ElderCam brings live video and on-device activity monitoring to home care.">
+  <title>ElderCam — Home care monitoring</title>
+  <link rel="icon" href="icon.svg">
   <link rel="stylesheet" href="styles.css">
   <script src="demo.js" defer></script>
 </head>
 <body>
-  <header class="shell top">
-    <a class="brand" href="./"><span class="mark" aria-hidden="true"></span>ElderCam</a>
-    <a href="#demo">Motion demo</a>
+  <header class="site-header">
+    <div class="shell top">
+      <a class="brand" href="./"><img src="icon.svg" width="38" height="38" alt="">ElderCam</a>
+      <nav aria-label="Main navigation">
+        <a href="#demo">Motion demo</a>
+        <a href="#setup">Camera setup</a>
+      </nav>
+      <a class="button button-outline header-action" href="/dashboard">Open dashboard <span aria-hidden="true">↗</span></a>
+    </div>
   </header>
   <main class="shell">
-    <section class="intro">
-      <h1>See when<br> motion happens.</h1>
-      <p>ElderCam is a home-monitoring prototype. Play the six-second sample to see when the detector found movement.</p>
-      <a class="action" href="#demo">Try the demo</a>
+    <section class="hero" aria-labelledby="hero-title">
+      <div class="hero-copy">
+        <p class="eyebrow"><span></span> Home care monitoring</p>
+        <h1 id="hero-title">Peace of mind,<br><em>closer to home.</em></h1>
+        <p class="hero-description">See the live camera feed, review activity, and receive alerts when someone may need help.</p>
+        <div class="hero-actions">
+          <a class="button button-primary" href="/connect">Connect a camera <span aria-hidden="true">↗</span></a>
+          <a class="button button-outline" href="#demo"><span class="play-icon" aria-hidden="true"></span> Watch demo</a>
+        </div>
+      </div>
+      <figure class="hero-figure">
+        <img src="eldercam-living-room.webp" width="1600" height="900" alt="An indoor camera on a side table beside an armchair in a warmly lit room" fetchpriority="high">
+        <figcaption><span class="glyph glyph-camera" aria-hidden="true"></span> Camera placement example</figcaption>
+      </figure>
+    </section>
+    <section class="features" aria-label="ElderCam features">
+      <article class="feature">
+        <span class="feature-icon"><span class="glyph glyph-camera" aria-hidden="true"></span></span>
+        <div><h2>Live monitoring</h2><p>Check the camera feed from your dashboard.</p></div>
+      </article>
+      <article class="feature">
+        <span class="feature-icon"><span class="glyph glyph-activity" aria-hidden="true"></span></span>
+        <div><h2>Activity and fall alerts</h2><p>See posture changes and review flagged events.</p></div>
+      </article>
+      <article class="feature">
+        <span class="feature-icon"><span class="glyph glyph-lock" aria-hidden="true"></span></span>
+        <div><h2>Private monitoring</h2><p>Live video and activity are available to approved accounts.</p></div>
+      </article>
     </section>
     <section class="demo" id="demo" aria-labelledby="demo-title">
-      <div class="player">
-        <video id="sample" controls playsinline preload="metadata" aria-label="Sample video of a square moving across a dark background">
-          <source src="motion.mp4" type="video/mp4">
-          <a href="motion.mp4">Download the sample video</a>
-        </video>
-      </div>
       <div class="details">
-        <h2 id="demo-title">Motion timeline</h2>
-        <p>Recorded result from ElderCam’s Python detector.</p>
+        <p class="eyebrow"><span></span> Motion demo</p>
+        <h2 id="demo-title">See motion on<br>the timeline.</h2>
+        <p>Play the six-second sample and jump to the moment ElderCam detected movement.</p>
         <div class="timeline" aria-hidden="true"><span></span></div>
         <div class="ticks" aria-hidden="true"><span>0s</span><span>2s</span><span>4s</span><span>6s</span></div>
         <div class="event">
           <div><strong>Motion detected</strong><br><span>2.05s to 4.00s</span></div>
-          <button id="jump" type="button">Jump to motion</button>
+          <button class="button button-demo" id="jump" type="button">Jump to motion <span aria-hidden="true">↗</span></button>
         </div>
         <p id="playback-error" role="status" hidden>Use the video controls to play the sample.</p>
       </div>
+      <figure class="player">
+        <video id="sample" controls playsinline preload="metadata" aria-label="Sample video of a square moving across a dark background">
+          <source src="motion.mp4" type="video/mp4">
+          <a href="motion.mp4">Download the sample video</a>
+        </video>
+        <figcaption>Generated sample video</figcaption>
+      </figure>
+    </section>
+    <section class="setup" id="setup" aria-labelledby="setup-title">
+      <div>
+        <p class="eyebrow"><span></span> Camera setup</p>
+        <h2 id="setup-title">Connect to ElderCam.</h2>
+        <p>Sign in with your approved Google account and enter your camera’s connection details.</p>
+        <a class="button button-primary" href="/connect">Connect a camera <span aria-hidden="true">↗</span></a>
+      </div>
+      <div class="connection-options">
+        <article><span class="feature-icon"><span class="glyph glyph-camera" aria-hidden="true"></span></span><div><h3>Camera credentials</h3><p>Have the device address, username, and password ready.</p></div></article>
+        <article><span class="feature-icon"><span class="glyph glyph-wifi" aria-hidden="true"></span></span><div><h3>Network connection</h3><p>The camera’s network must be reachable from the ElderCam server.</p></div></article>
+      </div>
     </section>
   </main>
-  <footer class="shell">This demo uses a generated video. It has no camera connection or uploads.</footer>
+  <footer class="site-footer"><div class="shell"><a class="brand" href="./"><img src="icon.svg" width="30" height="30" alt="">ElderCam</a><a href="#setup">Camera setup</a></div></footer>
 </body>
 </html>

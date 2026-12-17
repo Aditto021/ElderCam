@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ElderCam · First-time setup</title>
+  <link rel="stylesheet" href="/static/app.css">
+  <link rel="icon" href="/static/icon.svg">
+</head>
+<body>
+  <div class="auth-page">
+    <form class="card auth-card" id="form">
+      <div class="brand"><img src="/static/icon.svg" width="38" height="38" alt="">ElderCam</div>
+      <h1>Create the admin account</h1>
+      <p class="muted small">This account can change settings and add family members. Use a strong password:
+        the dashboard can be reached from the internet once remote access is on.</p>
+      <div class="field"><label for="u">Username</label><input id="u" autocomplete="username" required autofocus></div>
+      <div class="field"><label for="p">Password (8+ characters)</label><input id="p" type="password" autocomplete="new-password" minlength="8" required></div>
+      <div class="field"><label for="p2">Repeat password</label><input id="p2" type="password" autocomplete="new-password" required></div>
+      <p class="error" id="err" role="alert"></p>
+      <button class="btn primary" style="width:100%">Create account</button>
+    </form>
+  </div>
+  <script>
+    document.getElementById('form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const err = document.getElementById('err');
+      if (p.value !== p2.value) { err.textContent = 'Passwords do not match'; return; }
+      const r = await fetch('/api/setup', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username: u.value, password: p.value }) });
+      if (r.ok) location.href = '/connect';
+      else err.textContent = (await r.json()).detail || 'Setup failed';
+    });
+  </script>
+</body>
+</html>

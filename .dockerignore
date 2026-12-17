@@ -1,0 +1,8 @@
+*
+!Dockerfile
+!requirements.txt
+!eldercam/
+!eldercam/**
+!web/
+!web/**
+**/__pycache__/

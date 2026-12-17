@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ElderCam · Connect a camera</title>
+  <link rel="stylesheet" href="/static/app.css">
+  <link rel="icon" href="/static/icon.svg">
+  <script src="/static/connect.js" defer></script>
+</head>
+<body>
+  <main class="auth-page">
+    <form class="card auth-card" id="connect-camera">
+      <a class="brand" href="/"><img src="/static/icon.svg" width="38" height="38" alt="">ElderCam</a>
+      <h1>Connect a camera</h1>
+      <p class="muted small">Enter the details for your Dahua Wi-Fi camera. ElderCam will open the live dashboard when it receives video.</p>
+      <div class="field"><label for="host">Camera IP address or hostname</label><input id="host" placeholder="192.168.1.20" maxlength="253" required></div>
+      <div class="field"><label for="username">Camera username</label><input id="username" value="admin" maxlength="128" required></div>
+      <div class="field"><label for="password">Camera device password</label><input id="password" type="password" autocomplete="off" maxlength="512" required></div>
+      <button class="btn primary" type="submit">Connect camera</button>
+      <a class="btn ghost" href="/dashboard#live">Open dashboard</a>
+      <p id="connection-status" class="result" role="status"></p>
+    </form>
+  </main>
+</body>
+</html>

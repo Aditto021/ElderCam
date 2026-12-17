@@ -1,2 +1,17 @@
-opencv-python-headless==5.1.0.95
-numpy==2.5.5
+# Install the CPU build of PyTorch first (smaller, no NVIDIA GPU needed):
+#   .venv\Scripts\python -m pip install torch==2.15.0 torchvision==0.29.2 --index-url https://download.pytorch.org/whl/cpu
+# then:
+#   .venv\Scripts\python -m pip install -r requirements.txt
+ultralytics==8.4.227
+openvino==2026.5.0
+opencv-python==5.1.0.95
+numpy==2.5.4
+fastapi==0.165.1
+uvicorn[standard]==0.55.0
+python-multipart==0.0.34
+requests==2.34.2
+google-auth[requests]==2.63.7
+imageio-ffmpeg==0.8.2
+websockets==17.4
+httpx==0.29.0
+open-dahua @ https://codeload.github.com/wojciehm/open-dahua-h5a/zip/0e24894853e336862cd3e3997fa4c09920a9e1ea

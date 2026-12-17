@@ -1,0 +1,307 @@
+﻿<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ElderCam</title>
+  <link rel="stylesheet" href="/static/app.css?v=dahua-control">
+  <link rel="icon" href="/static/icon.svg">
+  <script src="/static/charts.js" defer></script>
+  <script src="/static/app.js?v=google-login" defer></script>
+  <script src="/static/audio.js" defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand"><img src="/static/icon.svg" width="34" height="34" alt="">ElderCam</div>
+    <nav class="tabs" role="tablist" aria-label="Sections">
+      <button class="tab" role="tab" data-tab="live" aria-selected="true">Live</button>
+      <button class="tab" role="tab" data-tab="events">Events</button>
+      <button class="tab" role="tab" data-tab="reports">Reports</button>
+      <button class="tab admin-only" role="tab" data-tab="zones">Zones</button>
+      <button class="tab admin-only" role="tab" data-tab="settings">Settings</button>
+    </nav>
+    <div class="top-right">
+      <span class="pill" id="pill-camera"><span class="dot"></span><span>Camera</span></span>
+      <span class="pill" id="pill-ai"><span class="dot"></span><span>AI</span></span>
+      <button class="pill" id="pill-remote" hidden style="border:0;cursor:pointer;font:inherit;font-size:.82rem" title="Copy the internet address"><span class="dot good"></span><span>Remote</span></button>
+      <button class="btn ghost small" id="theme-btn" title="Light / dark theme" aria-label="Toggle theme">&#9680;</button>
+      <button class="btn ghost small" id="user-btn"></button>
+    </div>
+  </header>
+
+  <div class="sound-hint" id="sound-hint">
+    <span>Turn on the alarm sound and pop-up notifications for this browser.</span>
+    <button class="btn primary small" id="sound-btn">Enable alarms</button>
+  </div>
+  <section class="alert-banner" id="alert-banner" hidden aria-live="assertive"></section>
+
+  <main>
+    <!-- ================= LIVE ================= -->
+    <section data-panel="live">
+      <div class="section-heading">
+        <div><h1>Live monitoring</h1><p>Check the camera and see who’s in view.</p></div>
+        <button class="btn admin-only" data-goto="settings">Camera settings <span aria-hidden="true">↗</span></button>
+      </div>
+      <div class="live-grid">
+        <div class="stack">
+          <div class="card camera-card">
+            <div class="card-head">
+              <h2 id="camera-name">Live view</h2>
+              <span class="muted small" id="live-meta"></span>
+            </div>
+            <div class="video-wrap" data-state="idle">
+              <img id="live-img" alt="Live camera view with detected people" hidden>
+              <div class="follow-targets admin-only" id="follow-targets" hidden aria-label="Select a person to follow"></div>
+              <div class="video-badge" id="live-badge" hidden><span class="dot critical"></span>LIVE</div>
+              <div class="video-placeholder">
+                <img src="/static/icon.svg" alt="" width="44" height="44">
+                <strong id="video-title">Connecting to camera</strong>
+                <p class="video-msg" id="video-msg">Waiting for the ElderCam server.</p>
+              </div>
+            </div>
+            <form class="cam-setup admin-only" id="cam-setup" hidden autocomplete="off">
+              <h3>Connect your Wi-Fi camera</h3>
+              <p class="small muted" id="cs-found">Enter the camera’s device password.</p>
+              <label for="cs-pass">Camera password</label>
+              <input id="cs-pass" type="password" autocomplete="off" required>
+              <div class="row" style="margin-top:10px">
+                <button class="btn primary" id="cs-btn">Connect</button>
+                <a href="#settings" class="small">Other camera settings</a>
+              </div>
+              <p class="result" id="cs-result" role="status"></p>
+            </form>
+            <div class="video-tools">
+              <div class="row admin-only" id="camera-resolution-control" hidden>
+                <label class="small muted" for="camera-resolution">Resolution</label>
+                <select id="camera-resolution">
+                  <option value="0">Main stream (highest available)</option>
+                  <option value="1">Substream (lower bandwidth)</option>
+                </select>
+              </div>
+              <label class="small muted" for="privacy" style="margin:0">View</label>
+              <select id="privacy">
+                <option value="normal">Normal</option>
+                <option value="blur">Blur people</option>
+                <option value="skeleton">Skeleton only (privacy)</option>
+              </select>
+              <label class="check small admin-only"><input type="checkbox" id="follow" aria-describedby="ptz-status"> Auto-follow person</label>
+              <button class="btn small admin-only" id="clear-follow" hidden>Clear target</button>
+              <span style="flex:1"></span>
+              <button class="btn small" id="snap-btn">Save picture</button>
+              <button class="btn small" id="full-btn">Full screen</button>
+            </div>
+            <div class="camera-audio admin-only" id="camera-audio" hidden>
+              <div class="row" aria-label="Two-way camera audio">
+                <button class="btn small" id="audio-listen" aria-pressed="false">Listen</button>
+                <button class="btn small" id="audio-talk" aria-pressed="false">Talk</button>
+                <span id="audio-status" class="small muted" role="status"></span>
+              </div>
+              <audio id="camera-microphone" preload="none" hidden></audio>
+            </div>
+          </div>
+          <div class="card" id="ptz-card">
+            <div class="card-head">
+              <h2>Camera direction</h2>
+              <div class="row">
+                <span class="muted small" id="ptz-status"></span>
+                <button class="btn small admin-only" id="device-options-btn" hidden>Device controls</button>
+              </div>
+            </div>
+            <p class="small muted ptz-help" id="ptz-help" hidden></p>
+            <div class="ptz-wrap">
+              <div class="ptz" aria-label="Pan and tilt">
+                <span></span><button class="btn" data-ptz="0,1" aria-label="Tilt up">&#9650;</button><span></span>
+                <button class="btn" data-ptz="-1,0" aria-label="Pan left">&#9664;</button>
+                <button class="btn" id="ptz-home" aria-label="Home position" title="Home">&#8962;</button>
+                <button class="btn" data-ptz="1,0" aria-label="Pan right">&#9654;</button>
+                <span></span><button class="btn" data-ptz="0,-1" aria-label="Tilt down">&#9660;</button><span></span>
+              </div>
+              <div style="flex:1;min-width:200px">
+                <p class="small muted" style="margin:0 0 8px">Press and hold an arrow to move. Fall detection pauses briefly while the camera moves.</p>
+                <div class="presets" id="presets"></div>
+                <button class="btn small admin-only" id="ptz-wide" hidden>Widest view</button>
+                <div class="row admin-only" style="margin-top:8px">
+                  <input id="preset-name" placeholder="Preset name, e.g. Bed" style="width:180px">
+                  <button class="btn small" id="preset-save">Save position</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="stack">
+          <div class="card">
+            <div class="card-head"><h2>In the room now</h2><span class="muted small" id="people-count"></span></div>
+            <div id="people"></div>
+          </div>
+          <div class="card">
+            <div class="card-head"><h2>Today</h2><a href="#" data-goto="reports" class="small">Full report</a></div>
+            <div class="tiles" id="today-tiles"></div>
+          </div>
+          <div class="card">
+            <div class="card-head"><h2>Recent events</h2><a href="#" data-goto="events" class="small">All events</a></div>
+            <div class="event-list" id="recent-events"></div>
+          </div>
+          <div class="card admin-only">
+            <div class="card-head"><h2>Test alarms</h2></div>
+            <p class="small muted" style="margin-top:0">On each phone, open the local dashboard and tap Enable alarms.</p>
+            <div class="row">
+              <button class="btn primary small" id="wifi-alarm">Test Wi-Fi alarm</button>
+              <button class="btn small" id="test-alarm" title="Sends an emergency test to all configured channels">Test all channels</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= EVENTS ================= -->
+    <section data-panel="events" hidden>
+      <div class="card">
+        <div class="card-head"><h2>Events</h2></div>
+        <div class="filters">
+          <input type="date" id="f-day" aria-label="Day">
+          <select id="f-sev" aria-label="Severity">
+            <option value="">All severities</option><option value="critical">Critical</option>
+            <option value="warning">Warning</option><option value="info">Info</option>
+          </select>
+          <select id="f-type" aria-label="Type">
+            <option value="">All types</option>
+          </select>
+          <select id="f-status" aria-label="Status">
+            <option value="">Any status</option><option value="open">Open</option><option value="acknowledged">Handled</option>
+            <option value="resolved">Resolved</option><option value="false_alarm">False alarm</option>
+          </select>
+          <button class="btn" id="f-clear">Clear</button>
+        </div>
+        <div class="event-list" id="event-list"></div>
+        <div class="row" style="justify-content:center;margin-top:12px"><button class="btn" id="more-events">Load more</button></div>
+      </div>
+    </section>
+
+    <!-- ================= REPORTS ================= -->
+    <section data-panel="reports" hidden>
+      <div class="stack">
+        <div class="card">
+          <div class="card-head">
+            <h2>Daily report</h2>
+            <input type="date" id="r-day" style="width:auto" aria-label="Report day">
+          </div>
+          <div class="tiles wide" id="report-tiles"></div>
+        </div>
+        <div class="card">
+          <div class="card-head"><h2>Activity by hour (minutes in view, by posture)</h2></div>
+          <div class="legend" id="hour-legend"></div>
+          <div class="chart" id="hour-chart"></div>
+          <details><summary>Show as table</summary><div id="hour-table"></div></details>
+        </div>
+        <div class="card">
+          <div class="card-head"><h2>Last 7 days (hours in view, by posture)</h2></div>
+          <div class="legend" id="week-legend"></div>
+          <div class="chart" id="week-chart"></div>
+          <details><summary>Show as table</summary><div id="week-table"></div></details>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= ZONES ================= -->
+    <section data-panel="zones" hidden>
+      <div class="live-grid">
+        <div class="card">
+          <div class="card-head"><h2>Draw zones on the camera picture</h2><button class="btn small" id="z-refresh">Refresh picture</button></div>
+          <div class="zone-editor"><img id="z-img" alt="Camera picture for drawing zones"><canvas id="z-canvas"></canvas></div>
+          <p class="small muted">Click to add corner points, then press <b>Finish zone</b>. Point the camera where you want it first:
+            zones are drawn on the picture, so moving the camera later shifts them.</p>
+        </div>
+        <div class="stack">
+          <div class="card">
+            <h2 style="margin-bottom:10px">New zone</h2>
+            <div class="field"><label for="z-type">Type</label>
+              <select id="z-type">
+                <option value="bed">Bed: lying here is resting; leaving it at night alerts</option>
+                <option value="sofa">Sofa / armchair: lying or sitting here is resting</option>
+                <option value="door">Door / exit: alerts at night (wandering)</option>
+                <option value="danger">Danger area: alerts any time (stairs, stove)</option>
+              </select></div>
+            <div class="field"><label for="z-name">Name</label><input id="z-name" placeholder="e.g. Bed"></div>
+            <div class="row">
+              <button class="btn primary" id="z-finish" disabled>Finish zone</button>
+              <button class="btn" id="z-undo" disabled>Undo point</button>
+              <button class="btn ghost" id="z-cancel">Cancel</button>
+            </div>
+          </div>
+          <div class="card">
+            <div class="card-head"><h2>Zones</h2><button class="btn primary small" id="z-save">Save zones</button></div>
+            <div id="z-list"></div>
+            <p class="result" id="z-result"></p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= SETTINGS ================= -->
+    <section data-panel="settings" hidden>
+      <div class="settings-layout">
+        <nav class="settings-nav" id="settings-nav"></nav>
+        <div>
+          <form id="settings-form" autocomplete="off"></form>
+          <div class="card settings-section" id="sec-users">
+            <h2>Family & carer accounts</h2>
+            <p class="muted small">Viewers can watch, see events and press "I'm handling it". Admins can also change settings.</p>
+            <p class="muted small" id="google-users" hidden>Manage approved Google email addresses in the Firebase <code>cameraAccess</code> collection.</p>
+            <div id="password-users">
+              <div id="user-list"></div>
+              <div class="grid-2" style="margin-top:12px">
+                <div class="field"><label for="nu-name">Username</label><input id="nu-name"></div>
+                <div class="field"><label for="nu-pass">Password (8+)</label><input id="nu-pass" type="password" autocomplete="new-password"></div>
+                <div class="field"><label for="nu-role">Role</label><select id="nu-role"><option value="viewer">Viewer</option><option value="admin">Admin</option></select></div>
+              </div>
+              <button class="btn" id="nu-add">Add account</button> <span class="result" id="nu-result"></span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <dialog id="device-options" class="admin-only">
+    <div class="modal-body">
+      <div class="card-head">
+        <h2>Dahua device controls</h2>
+        <button type="button" class="btn small" id="device-options-close">Close</button>
+      </div>
+      <p id="device-options-status" class="muted small" role="status"></p>
+      <div id="device-options-fields"></div>
+    </div>
+  </dialog>
+
+  <dialog id="event-modal">
+    <div class="modal-body">
+      <div class="card-head"><h2 id="m-title"></h2><button class="btn ghost" id="m-close" aria-label="Close">&#10005;</button></div>
+      <div id="m-media"></div>
+      <p id="m-message"></p>
+      <p class="small muted" id="m-meta"></p>
+      <div class="field"><label for="m-notes">Notes</label><textarea id="m-notes" rows="2" placeholder="What happened? (saved with the event)"></textarea></div>
+      <div class="row">
+        <button class="btn primary" id="m-ack">I'm handling it</button>
+        <button class="btn" id="m-false">False alarm</button>
+        <button class="btn" id="m-save-notes">Save notes</button>
+        <a class="btn ghost" id="m-download" download>Download clip</a>
+      </div>
+    </div>
+  </dialog>
+
+  <dialog id="account-modal">
+    <div class="modal-body">
+      <div class="card-head"><h2>Account</h2><button class="btn ghost" data-close aria-label="Close">&#10005;</button></div>
+      <p class="muted small" id="acct-who"></p>
+      <div id="password-controls">
+        <div class="field"><label for="pw-cur">Current password</label><input id="pw-cur" type="password" autocomplete="current-password"></div>
+        <div class="field"><label for="pw-new">New password</label><input id="pw-new" type="password" autocomplete="new-password"></div>
+        <button class="btn primary" id="pw-save">Change password</button>
+        <p class="result" id="pw-result"></p>
+      </div>
+      <button class="btn" id="logout">Sign out</button>
+    </div>
+  </dialog>
+</body>
+</html>
