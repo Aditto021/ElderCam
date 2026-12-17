@@ -1,0 +1,47 @@
+name: Verify ElderCam container
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/container.yml
+      - .dockerignore
+      - Dockerfile
+      - requirements.txt
+      - eldercam/**
+      - web/**
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  smoke-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Build the Linux image
+        run: docker build --tag eldercam:smoke-test .
+
+      - name: Verify inference imports and web routes
+        run: |
+          docker run --rm -i eldercam:smoke-test python - <<'PY'
+          import openvino
+          import torch
+          from fastapi.testclient import TestClient
+          from eldercam.server import create_app
+
+          assert torch.ones(1).item() == 1
+          assert "CPU" in openvino.Core().available_devices
+
+          with TestClient(create_app(start_engine=False), follow_redirects=False) as client:
+              assert client.get("/").status_code == 200
+              assert client.get("/eldercam-living-room.webp").status_code == 200
+              assert client.get("/connect").is_redirect
+              assert client.get("/dashboard").is_redirect
+              assert client.get("/api/status").status_code == 401
+          PY
