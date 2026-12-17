@@ -1073,6 +1073,9 @@ async function main() {
     if (alarm.ctx.state !== 'running') $('#sound-btn').textContent = 'Re-enable alarm sound';
   }
   document.addEventListener('visibilitychange', syncVideo);
+  if (mobileDashboard) {
+    window.addEventListener('eldercam-pause', () => window.dispatchEvent(new Event('camera-audio-stop')));
+  }
   window.addEventListener('hashchange', () => {
     const t = location.hash.slice(1);
     if (t !== state.tab && $(`.tab[data-tab="${t}"]`)) showTab(t);

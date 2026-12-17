@@ -7,7 +7,7 @@
   <link rel="stylesheet" href="/static/app.css?v=dahua-control">
   <link rel="icon" href="/static/icon.svg">
   <script src="/static/charts.js" defer></script>
-  <script src="/static/app.js?v=google-login" defer></script>
+  <script src="/static/app.js?v=mobile-account" defer></script>
   <script src="/static/audio.js" defer></script>
 </head>
 <body>
@@ -21,6 +21,7 @@
       <button class="tab admin-only" role="tab" data-tab="settings">Settings</button>
     </nav>
     <div class="top-right">
+      <a id="return-to-mobile" class="btn ghost small" href="/mobile" hidden>Back to app</a>
       <span class="pill" id="pill-camera"><span class="dot"></span><span>Camera</span></span>
       <span class="pill" id="pill-ai"><span class="dot"></span><span>AI</span></span>
       <button class="pill" id="pill-remote" hidden style="border:0;cursor:pointer;font:inherit;font-size:.82rem" title="Copy the internet address"><span class="dot good"></span><span>Remote</span></button>

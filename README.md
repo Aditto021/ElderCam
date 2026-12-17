@@ -21,6 +21,8 @@ Dahua HERO H5AS ──Wi-Fi (RTSP video, ONVIF pan/tilt)──▶ Laptop: ElderC
 
 ## Features
 
+The [ElderCam mobile app](mobile/README.md) gives approved carers email-code sign-in, Live, fall alerts, activity history, and camera controls on Android and iOS. It connects to the same ElderCam service and YOLO pose model as the dashboard.
+
 | Area | What it does |
 |---|---|
 | Live view | Annotated video with skeletons and posture (standing / sitting / lying); privacy modes (blur people, skeleton only) |

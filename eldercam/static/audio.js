@@ -9,11 +9,12 @@
   let listening = false;
   let speaker = null;
   const message = (text) => { status.textContent = text; };
+  const label = (button, text) => { (button.querySelector('span') || button).textContent = text; };
 
   function stopListening() {
     listening = false;
     listen.setAttribute('aria-pressed', 'false');
-    listen.textContent = 'Listen';
+    label(listen, 'Listen');
     player.pause();
     player.removeAttribute('src');
     player.load();
@@ -29,7 +30,7 @@
     active.context?.close().catch(() => {});
     player.muted = false;
     talk.setAttribute('aria-pressed', 'false');
-    talk.textContent = 'Talk';
+    label(talk, 'Talk');
   }
 
   function startSpeaker(socket) {
@@ -65,7 +66,7 @@
     }
     listening = true;
     listen.setAttribute('aria-pressed', 'true');
-    listen.textContent = 'Stop listening';
+    label(listen, 'Stop listening');
     message('Opening camera audio…');
     player.src = '/api/audio/listen';
     try {
@@ -92,16 +93,12 @@
 
     const active = {};
     speaker = active;
-    talk.textContent = 'Stop talking';
-    message('Opening the camera speaker…');
+    label(talk, 'Stop talking');
+    message('Allow microphone access when your device asks.');
     try {
-      const scheme = location.protocol === 'https:' ? 'wss' : 'ws';
-      active.socket = new WebSocket(`${scheme}://${location.host}/ws/audio/talk`);
-      const sampleRate = await startSpeaker(active.socket);
+      active.context = new AudioContext();
+      await active.context.resume();
       if (speaker !== active) return;
-      message('Allow microphone access when your browser asks.');
-      active.context = new AudioContext({ sampleRate });
-      if (active.context.sampleRate !== sampleRate) throw new Error('This browser cannot use the camera’s talkback sample rate.');
       const stream = await navigator.mediaDevices.getUserMedia({
         audio: { echoCancellation: true, noiseSuppression: true, channelCount: 1 },
         video: false,
@@ -111,9 +108,15 @@
         return;
       }
       active.stream = stream;
+      player.muted = true;
+      message('Opening the camera speaker…');
+      const scheme = location.protocol === 'https:' ? 'wss' : 'ws';
+      active.socket = new WebSocket(`${scheme}://${location.host}/ws/audio/talk`);
+      const sampleRate = await startSpeaker(active.socket);
+      if (speaker !== active) return;
       await active.context.audioWorklet.addModule('/static/microphone.js');
       if (speaker !== active) return;
-      active.processor = new AudioWorkletNode(active.context, 'eldercam-microphone');
+      active.processor = new AudioWorkletNode(active.context, 'eldercam-microphone', { processorOptions: { sampleRate } });
       active.processor.port.onmessage = event => {
         if (speaker === active && active.socket.readyState === WebSocket.OPEN && active.socket.bufferedAmount < 3200) {
           active.socket.send(event.data);
@@ -123,7 +126,6 @@
       active.processor.connect(active.context.destination);
       await active.context.resume();
       if (speaker !== active) return;
-      player.muted = listening;
       talk.setAttribute('aria-pressed', 'true');
       message(listening ? 'Microphone on · camera audio muted' : 'Microphone on');
     } catch (err) {

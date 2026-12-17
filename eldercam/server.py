@@ -14,7 +14,7 @@ import cv2
 from fastapi import BackgroundTasks, FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StrictBool
 
 from . import MEDIA_DIR, ROOT, STATIC_DIR, __version__
 from .audio import Speaker, start_listening, stop_listening
@@ -43,6 +43,10 @@ class CodeRequest(BaseModel):
 class CodeVerification(BaseModel):
     challenge: str = Field(pattern=r"^[A-Za-z0-9_-]{32}$")
     code: str = Field(pattern=r"^[0-9]{6}$")
+
+
+class CameraLight(BaseModel):
+    enabled: StrictBool
 
 
 def own_addresses() -> set[str]:
@@ -574,6 +578,8 @@ def create_app(settings: Settings | None = None, store: Store | None = None, eng
 
         async def audio_chunks():
             try:
+                if not allowed():
+                    return
                 yield first
                 while data := await asyncio.to_thread(proc.stdout.read1, 4096):
                     if not allowed():
@@ -637,6 +643,26 @@ def create_app(settings: Settings | None = None, store: Store | None = None, eng
     async def device_options(request: Request):
         require(request, "admin")
         return await asyncio.to_thread(ptz_call, dahua_control().device_options)
+
+    @app.get("/api/camera/light")
+    async def camera_light(request: Request):
+        require(request, "admin")
+        controller = getattr(engine, "ptz", None)
+        if not isinstance(controller, DahuaPtz):
+            return {"enabled": None}
+        try:
+            enabled = await asyncio.to_thread(controller.light_state)
+        except Exception as exc:
+            log.debug("Camera light status unavailable (%s)", type(exc).__name__)
+            enabled = None
+        return {"enabled": enabled}
+
+    @app.put("/api/camera/light")
+    async def change_camera_light(body: CameraLight, request: Request):
+        require(request, "admin")
+        async with settings_lock:
+            result = await asyncio.to_thread(ptz_call, dahua_control().set_light, body.enabled)
+        return {"enabled": result["result"]}
 
     @app.put("/api/camera/device-options")
     async def set_device_option(request: Request):

@@ -188,6 +188,31 @@ class DahuaPtz:
     def device_options(self) -> dict:
         return self._wait(self._device_options)
 
+    async def _light_state(self) -> bool | None:
+        response = await self._client.rpc("CoaxialControlIO.getStatus", {"channel": 0})
+        value = ((response.get("params") or {}).get("status") or {}).get("WhiteLight")
+        state = str(value).lower()
+        return {"on": True, "off": False}.get(state)
+
+    def light_state(self) -> bool | None:
+        return self._wait(self._light_state)
+
+    async def _set_light(self, enabled: bool) -> bool:
+        if await self._light_state() is None:
+            raise ValueError("The camera does not report a controllable white light.")
+        await self._client.rpc("CoaxialControlIO.control", {
+            "channel": 0,
+            "info": [{"Type": "WhiteLight", "IO": "On" if enabled else "Off", "TriggerMode": "Manual"}],
+        }, raise_on_error=True)
+        for _ in range(3):
+            if await self._light_state() is enabled:
+                return enabled
+            await asyncio.sleep(0.2)
+        raise RuntimeError("The camera did not confirm the light change.")
+
+    def set_light(self, enabled: bool) -> bool:
+        return self._wait(self._set_light, enabled)
+
     def disable_native_tracking(self) -> None:
         cfg = self._wait(self._client.get_smart_motion_config)
         if cfg.get("SmartTrack") and not self._wait(self._client.set_smart_track, False):

@@ -39,6 +39,7 @@ class Engine:
         self.tracker = Tracker()
         self.detector = None
         self.detector_error = ""
+        self._last_detection = 0.0
         self.source: VideoSource | None = None
         self.ptz: OnvifCamera | DahuaPtz | None = None
         self.ptz_info: dict = {}
@@ -156,6 +157,7 @@ class Engine:
         from .detector import PoseDetector
         self._detect_cfg = self.settings.get("detection")
         d = self._detect_cfg
+        self._last_detection = 0.0
         try:
             self.detector_error = ""
             self.detector = None
@@ -197,7 +199,10 @@ class Engine:
             last_proc = now
             try:
                 self._process(frame, now, dt, source, mode)
+                if self.detector is not None:
+                    self._last_detection = time.monotonic()
             except Exception:
+                self._last_detection = 0.0
                 log.exception("Frame processing failed")
                 time.sleep(0.5)
             frames += 1
@@ -542,6 +547,8 @@ class Engine:
                        "subtype": cfg["camera"]["subtype"], "live_fps": round(self.live_fps, 1),
                        "live_resolution": self.live_resolution},
             "ai": {"loaded": self.detector is not None, "device": getattr(self.detector, "device", None),
+                   "active": bool(camera.get("connected") and self._last_detection
+                                  and time.monotonic() - self._last_detection < 5),
                    "fps": round(self.ai_fps, 1), "error": self.detector_error},
             "people": self.people,
             "person_down": self.analyzer.person_down,

@@ -1,121 +1,229 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:permission_handler/permission_handler.dart';
+import 'package:webview_flutter/webview_flutter.dart';
+import 'package:webview_flutter_wkwebview/webview_flutter_wkwebview.dart';
 
-void main() {
-  runApp(const MyApp());
-}
+const server = String.fromEnvironment(
+  'ELDERCAM_ORIGIN',
+  defaultValue: 'https://eldercam.live',
+);
 
-class MyApp extends StatelessWidget {
-  const MyApp({super.key});
+void main() => runApp(const ElderCam());
 
-  // This widget is the root of your application.
+class ElderCam extends StatelessWidget {
+  const ElderCam({super.key});
+
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'Flutter Demo',
-      theme: ThemeData(
-        // This is the theme of your application.
-        //
-        // TRY THIS: Try running your application with "flutter run". You'll see
-        // the application has a purple toolbar. Then, without quitting the app,
-        // try changing the seedColor in the colorScheme below to Colors.green
-        // and then invoke "hot reload" (save your changes or press the "hot
-        // reload" button in a Flutter-supported IDE, or press "r" if you used
-        // the command line to start the app).
-        //
-        // Notice that the counter didn't reset back to zero; the application
-        // state is not lost during the reload. To reset the state, use hot
-        // restart instead.
-        //
-        // This works for code too, not just values: Most code changes can be
-        // tested with just a hot reload.
-        colorScheme: .fromSeed(seedColor: Colors.deepPurple),
+      title: 'ElderCam',
+      debugShowCheckedModeBanner: false,
+      theme: ThemeData(colorSchemeSeed: const Color(0xff5538a2)),
+      darkTheme: ThemeData(
+        brightness: Brightness.dark,
+        colorSchemeSeed: const Color(0xffb39bea),
       ),
-      home: const MyHomePage(title: 'Flutter Demo Home Page'),
+      home: const ElderCamWindow(),
     );
   }
 }
 
-class MyHomePage extends StatefulWidget {
-  const MyHomePage({super.key, required this.title});
-
-  // This widget is the home page of your application. It is stateful, meaning
-  // that it has a State object (defined below) that contains fields that affect
-  // how it looks.
-
-  // This class is the configuration for the state. It holds the values (in this
-  // case the title) provided by the parent (in this case the App widget) and
-  // used by the build method of the State. Fields in a Widget subclass are
-  // always marked "final".
-
-  final String title;
+class ElderCamWindow extends StatefulWidget {
+  const ElderCamWindow({super.key});
 
   @override
-  State<MyHomePage> createState() => _MyHomePageState();
+  State<ElderCamWindow> createState() => _ElderCamWindowState();
 }
 
-class _MyHomePageState extends State<MyHomePage> {
-  int _counter = 0;
+class _ElderCamWindowState extends State<ElderCamWindow>
+    with WidgetsBindingObserver {
+  static const _paths = {'/mobile', '/mobile/dashboard'};
+  final Uri? _origin = _serverOrigin();
+  late final WebViewController _web;
+  bool _loading = true;
+  bool _failed = false;
+  bool _paused = false;
 
-  void _incrementCounter() {
+  static Uri? _serverOrigin() {
+    final uri = Uri.tryParse(server);
+    if (uri == null || uri.host.isEmpty || uri.userInfo.isNotEmpty) return null;
+    if (uri.hasQuery || uri.hasFragment || !{'', '/'}.contains(uri.path)) {
+      return null;
+    }
+    final loopback = {'localhost', '127.0.0.1', '::1'}.contains(uri.host);
+    return uri.scheme == 'https' ||
+            kDebugMode && loopback && uri.scheme == 'http'
+        ? uri
+        : null;
+  }
+
+  bool _allows(String? url) {
+    final uri = Uri.tryParse(url ?? '');
+    return _origin != null &&
+        uri != null &&
+        uri.scheme == _origin.scheme &&
+        uri.host == _origin.host &&
+        uri.port == _origin.port &&
+        uri.userInfo.isEmpty &&
+        _paths.contains(uri.path);
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    if (_origin == null) return;
+    final params = WebViewPlatform.instance is WebKitWebViewPlatform
+        ? WebKitWebViewControllerCreationParams(allowsInlineMediaPlayback: true)
+        : const PlatformWebViewControllerCreationParams();
+    _web = WebViewController.fromPlatformCreationParams(
+      params,
+      onPermissionRequest: (request) => unawaited(_requestMicrophone(request)),
+    );
+    unawaited(_open());
+  }
+
+  Future<void> _open() async {
+    await _web.setJavaScriptMode(JavaScriptMode.unrestricted);
+    await _web.setNavigationDelegate(
+      NavigationDelegate(
+        onNavigationRequest: (request) =>
+            request.isMainFrame && _allows(request.url)
+            ? NavigationDecision.navigate
+            : NavigationDecision.prevent,
+        onPageStarted: (_) => _state(loading: true, failed: false),
+        onPageFinished: (_) {
+          if (_failed) return;
+          _state(loading: false, failed: false);
+          if (_paused) unawaited(_dispatch('eldercam-pause'));
+        },
+        onWebResourceError: (error) {
+          if (error.isForMainFrame == true) {
+            _state(loading: false, failed: true);
+          }
+        },
+      ),
+    );
+    await _loadHome();
+  }
+
+  Future<void> _loadHome() async {
+    _state(loading: true, failed: false);
+    try {
+      await _web.loadRequest(_origin!.replace(path: '/mobile'));
+    } catch (_) {
+      _state(loading: false, failed: true);
+    }
+  }
+
+  void _state({required bool loading, required bool failed}) {
+    if (!mounted) return;
     setState(() {
-      // This call to setState tells the Flutter framework that something has
-      // changed in this State, which causes it to rerun the build method below
-      // so that the display can reflect the updated values. If we changed
-      // _counter without calling setState(), then the build method would not be
-      // called again, and so nothing would appear to happen.
-      _counter++;
+      _loading = loading;
+      _failed = failed;
     });
+  }
+
+  Future<void> _requestMicrophone(WebViewPermissionRequest request) async {
+    final isMicrophone =
+        request.types.length == 1 &&
+        request.types.contains(WebViewPermissionResourceType.microphone);
+    if (!isMicrophone || _paused || !_allows(await _web.currentUrl())) {
+      await request.deny();
+      return;
+    }
+    final permission = await Permission.microphone.request();
+    if (permission.isGranted && _allows(await _web.currentUrl())) {
+      await request.grant();
+    } else {
+      await request.deny();
+    }
+  }
+
+  Future<void> _dispatch(String event) async {
+    try {
+      if (_allows(await _web.currentUrl())) {
+        await _web.runJavaScript('window.dispatchEvent(new Event("$event"));');
+      }
+    } catch (_) {
+      // The page may be navigating or the operating system may have paused it.
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (_origin == null) return;
+    if (state == AppLifecycleState.resumed) {
+      _paused = false;
+      unawaited(_dispatch('eldercam-resume'));
+    } else if (state == AppLifecycleState.hidden ||
+        state == AppLifecycleState.paused) {
+      _paused = true;
+      unawaited(_dispatch('eldercam-pause'));
+    }
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    // This method is rerun every time setState is called, for instance as done
-    // by the _incrementCounter method above.
-    //
-    // The Flutter framework has been optimized to make rerunning build methods
-    // fast, so that you can just rebuild anything that needs updating rather
-    // than having to individually change instances of widgets.
+    final invalid = _origin == null;
     return Scaffold(
-      appBar: AppBar(
-        // TRY THIS: Try changing the color here to a specific color (to
-        // Colors.amber, perhaps?) and trigger a hot reload to see the AppBar
-        // change color while the other colors stay the same.
-        backgroundColor: Theme.of(context).colorScheme.inversePrimary,
-        // Here we take the value from the MyHomePage object that was created by
-        // the App.build method, and use it to set our appbar title.
-        title: Text(widget.title),
-      ),
-      body: Center(
-        // Center is a layout widget. It takes a single child and positions it
-        // in the middle of the parent.
-        child: Column(
-          // Column is also a layout widget. It takes a list of children and
-          // arranges them vertically. By default, it sizes itself to fit its
-          // children horizontally, and tries to be as tall as its parent.
-          //
-          // Column has various properties to control how it sizes itself and
-          // how it positions its children. Here we use mainAxisAlignment to
-          // center the children vertically; the main axis here is the vertical
-          // axis because Columns are vertical (the cross axis would be
-          // horizontal).
-          //
-          // TRY THIS: Invoke "debug painting" (choose the "Toggle Debug Paint"
-          // action in the IDE, or press "p" in the console), to see the
-          // wireframe for each widget.
-          mainAxisAlignment: .center,
+      body: SafeArea(
+        child: Stack(
           children: [
-            const Text('You have pushed the button this many times:'),
-            Text(
-              '$_counter',
-              style: Theme.of(context).textTheme.headlineMedium,
-            ),
+            if (!invalid)
+              Positioned.fill(child: WebViewWidget(controller: _web)),
+            if (_loading && !invalid)
+              const Align(
+                alignment: Alignment.topCenter,
+                child: LinearProgressIndicator(),
+              ),
+            if (_failed || invalid)
+              Positioned.fill(
+                child: ColoredBox(
+                  color: Theme.of(context).colorScheme.surface,
+                  child: Center(
+                    child: Padding(
+                      padding: const EdgeInsets.all(24),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Icon(Icons.favorite_border_rounded, size: 40),
+                          const SizedBox(height: 16),
+                          Text(
+                            'Connect to ElderCam',
+                            style: Theme.of(context).textTheme.headlineSmall,
+                          ),
+                          const SizedBox(height: 8),
+                          Text(
+                            invalid
+                                ? 'The configured ElderCam address is invalid.'
+                                : 'Check your connection and try again.',
+                            textAlign: TextAlign.center,
+                          ),
+                          if (!invalid) ...[
+                            const SizedBox(height: 16),
+                            FilledButton(
+                              onPressed: _loadHome,
+                              child: const Text('Try again'),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
           ],
         ),
-      ),
-      floatingActionButton: FloatingActionButton(
-        onPressed: _incrementCounter,
-        tooltip: 'Increment',
-        child: const Icon(Icons.add),
       ),
     );
   }
