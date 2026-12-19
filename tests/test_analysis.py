@@ -76,6 +76,12 @@ class PostureTests(unittest.TestCase):
 
 
 class FallTests(unittest.TestCase):
+    def test_fall_alert_waits_for_two_seconds_on_the_floor(self):
+        sim = Sim().run(STANDING, 3).run(LYING, 2)
+        self.assertNotIn("fall", sim.events)
+        sim.run(LYING, 0.2)
+        self.assertEqual(sim.events, ["fall"])
+
     def test_fast_fall_alerts_once(self):
         sim = Sim().run(STANDING, 3).run(LYING, 6)
         self.assertEqual(sim.events.count("fall"), 1)
@@ -111,10 +117,23 @@ class FallTests(unittest.TestCase):
     def test_false_alarm_suppresses_repeat(self):
         sim = Sim(settings(fall__floor_alert_s=5)).run(STANDING, 3).run(LYING, 4)
         self.assertEqual(sim.events, ["fall"])
-        sim.a.acknowledge_down()
-        sim.a.suppress_falls(sim.t + 600)
+        sim.a.dismiss_fall(1)
         sim.run(LYING, 10)
         self.assertEqual(sim.events, ["fall"])
+        sim.run(STANDING, 7).run(LYING, 3)
+        self.assertEqual(sim.events, ["fall", "fall"])
+
+    def test_dismissed_fall_does_not_mute_another_person(self):
+        sim = Sim().run(STANDING, 3).run(LYING, 3)
+        sim.a.dismiss_fall(1)
+        sim.run(STANDING, 3, tid=2).run(LYING, 3, tid=2)
+        self.assertEqual(sim.events, ["fall", "fall"])
+
+    def test_another_person_remaining_upright_does_not_resolve_the_fall(self):
+        sim = Sim().run(STANDING, 3).run(LYING, 3)
+        sim.run(STANDING, 7, tid=2)
+        self.assertEqual(sim.events, ["fall"])
+        self.assertTrue(sim.a.person_down)
 
 
 class OtherRules(unittest.TestCase):

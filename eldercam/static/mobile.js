@@ -178,6 +178,11 @@ function connectEvents() {
       renderStatus(update.status);
     }
     if (update.kind === 'event') {
+      const event = update.event;
+      if (event.severity === 'critical' && event.status === 'open') {
+        activeAlarm = event;
+        renderAlarm();
+      }
       refreshRecent();
       if (tab === 'alerts') loadHistory();
     }
@@ -372,8 +377,9 @@ $('alarm-sound').onclick = async () => {
   const enable = $('alarm-sound').getAttribute('aria-pressed') !== 'true';
   try {
     if (enable) {
-      audioContext ||= new AudioContext();
+      audioContext ||= new (window.AudioContext || window.webkitAudioContext)();
       await audioContext.resume();
+      if (audioContext.state !== 'running') throw new Error('Alarm audio is suspended.');
     } else if (audioContext) {
       await audioContext.close();
       audioContext = null;

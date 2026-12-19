@@ -12,6 +12,7 @@ from fastapi.testclient import TestClient
 from eldercam.alerts import Escalation
 from eldercam.auth import Accounts, hash_password, verify_password
 from eldercam.config import MASK, Settings
+from eldercam.pipeline import Engine
 from eldercam.ptz import password_digest
 from eldercam.server import create_app
 from eldercam.store import Store
@@ -27,6 +28,37 @@ class Fixture(unittest.TestCase):
     def tearDown(self):
         self.store.db.close()
         self.tmp.cleanup()
+
+
+class FallAlarmTests(Fixture):
+    def test_recovery_clears_only_the_matching_fall(self):
+        engine = Engine(self.settings, self.store)
+        with mock.patch.object(engine.notifier, "notify"):
+            first = engine.raise_event("fall", "Fall detected", "Person 1 fell", track_id=1)
+            second = engine.raise_event("fall", "Fall detected", "Person 2 fell", track_id=2)
+            engine.raise_event("recovered", "Recovered", "Person 1 got up", track_id=1)
+            self.assertEqual(self.store.get_event(first["id"])["status"], "resolved")
+            self.assertEqual(self.store.get_event(second["id"])["status"], "open")
+            engine.raise_event("recovered", "Recovered", "Person 2 got up", track_id=2)
+            self.assertEqual(self.store.open_critical(), [])
+
+    def test_alert_reaches_dashboard_even_when_snapshot_cannot_be_saved(self):
+        Accounts(self.settings, self.store).create("admin", "longpassword", "admin")
+        engine = Engine(self.settings, self.store)
+        with TestClient(create_app(self.settings, self.store, engine, start_engine=False)) as client:
+            self.assertTrue(client.post("/api/login", json={"username": "admin", "password": "longpassword"}).is_success)
+            with client.websocket_connect("/ws/events") as ws:
+                self.assertEqual(ws.receive_json()["kind"], "status")
+                with mock.patch("eldercam.pipeline.MEDIA_DIR", Path(self.tmp.name) / "media"), \
+                        mock.patch.object(Path, "write_bytes", side_effect=OSError("Full disk")), \
+                        mock.patch.object(engine.notifier, "notify") as notify, \
+                        self.assertLogs("eldercam.engine", level="WARNING"):
+                    event = engine.raise_event("fall", "Fall detected", "Person 1 fell", track_id=1, jpeg=b"example")
+                update = ws.receive_json()
+                self.assertEqual(update["kind"], "event")
+                self.assertEqual(update["event"]["id"], event["id"])
+                self.assertEqual(update["event"]["severity"], "critical")
+                notify.assert_called_once_with(event, None)
 
 
 class SettingsTests(Fixture):
@@ -154,7 +186,11 @@ class ServerTests(Fixture):
             blocked = local.post("/api/wifi-alarm-test", headers={"cf-connecting-ip": "1.2.3.4"})
             self.assertEqual(blocked.status_code, 403)
             self.assertTrue(local.post("/api/wifi-alarm-test").is_success)
-            self.assertEqual(listener.receive_json()["kind"], "wifi_alarm_test")
+            for _ in range(4):
+                if listener.receive_json()["kind"] == "wifi_alarm_test":
+                    break
+            else:
+                self.fail("The dashboard did not receive the Wi-Fi alarm test.")
         self.assertEqual(self.store.open_critical(), [])
 
     def test_talk_forwards_audio_for_an_admin_and_closes_the_speaker(self):

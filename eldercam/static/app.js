@@ -82,12 +82,22 @@ function initTheme() {
 
 // ------------------------------------------------------------------ alarm sound & notifications
 const alarm = { ctx: null, timer: null, on: false };
-function enableAlarms() {
-  alarm.ctx = alarm.ctx || new (window.AudioContext || window.webkitAudioContext)();
-  alarm.ctx.resume();
-  localStorage.setItem('eldercam-alarms', 'on');
-  if ('Notification' in window && Notification.permission === 'default') Notification.requestPermission();
-  $('#sound-hint').hidden = true;
+async function enableAlarms() {
+  try {
+    alarm.ctx ||= new (window.AudioContext || window.webkitAudioContext)();
+    const resume = alarm.ctx.resume();
+    if ('Notification' in window && Notification.permission === 'default') {
+      Notification.requestPermission().catch(() => {});
+    }
+    await resume;
+    if (alarm.ctx.state !== 'running') throw new Error('Alarm audio is suspended.');
+    localStorage.setItem('eldercam-alarms', 'on');
+    $('#sound-hint').hidden = true;
+    if (alarm.on) beep(880);
+  } catch {
+    $('#sound-hint').hidden = false;
+    toast('Alarm sound could not start. Tap Enable alarms to try again.');
+  }
 }
 function beep(freq) {
   if (!alarm.ctx || alarm.ctx.state !== 'running') return;
@@ -104,14 +114,19 @@ function setAlarm(active) {
   alarm.on = active;
   clearInterval(alarm.timer);
   if (active) {
-    let hi = true;
+    beep(880);
+    let hi = false;
     alarm.timer = setInterval(() => { beep(hi ? 880 : 660); hi = !hi; }, 500);
   }
 }
 function notify(ev) {
   if (!('Notification' in window) || Notification.permission !== 'granted') return;
-  const n = new Notification(`ElderCam: ${ev.title}`, { body: ev.message, tag: `ev-${ev.id}`, requireInteraction: ev.severity === 'critical', icon: '/static/icon.svg' });
-  n.onclick = () => { window.focus(); openEvent(ev.id); };
+  try {
+    const n = new Notification(`ElderCam: ${ev.title}`, { body: ev.message, tag: `ev-${ev.id}`, requireInteraction: ev.severity === 'critical', icon: '/static/icon.svg' });
+    n.onclick = () => { window.focus(); openEvent(ev.id); };
+  } catch (error) {
+    console.debug('ElderCam notification unavailable', error);
+  }
 }
 
 // ------------------------------------------------------------------ websockets
@@ -358,9 +373,9 @@ function onEvent(ev) {
   const isNew = !state.seenEvents.has(ev.id);
   state.seenEvents.add(ev.id);
   if (isNew && ev.status === 'open' && ev.severity !== 'info') {
-    notify(ev);
     if (ev.severity === 'critical') setAlarm(true);
     if (ev.severity === 'warning') { beep(740); setTimeout(() => beep(740), 400); }
+    notify(ev);
   }
   loadRecent();
   if (state.tab === 'events') loadEvents(true);
@@ -1066,11 +1081,19 @@ async function main() {
     try { await navigator.clipboard.writeText(url); toast(`Internet address copied: ${url}`, 6000); }
     catch { toast(`Internet address: ${url}`, 8000); }
   });
-  document.addEventListener('pointerdown', () => { if (alarm.ctx?.state === 'suspended') alarm.ctx.resume(); });
-  if (localStorage.getItem('eldercam-alarms') === 'on') {
-    alarm.ctx = new (window.AudioContext || window.webkitAudioContext)();
-    $('#sound-hint').hidden = alarm.ctx.state === 'running' && (!('Notification' in window) || Notification.permission !== 'default');
-    if (alarm.ctx.state !== 'running') $('#sound-btn').textContent = 'Re-enable alarm sound';
+  const Audio = window.AudioContext || window.webkitAudioContext;
+  if (Audio && localStorage.getItem('eldercam-alarms') === 'on') {
+    alarm.ctx = new Audio();
+    $('#sound-hint').hidden = alarm.ctx.state === 'running';
+    if (!$('#sound-hint').hidden) $('#sound-btn').textContent = 'Re-enable alarm sound';
+    document.addEventListener('pointerdown', () => {
+      if (alarm.ctx.state !== 'suspended') return;
+      alarm.ctx.resume().then(() => {
+        if (alarm.ctx.state !== 'running') return;
+        $('#sound-hint').hidden = true;
+        if (alarm.on) beep(880);
+      }).catch(() => {});
+    });
   }
   document.addEventListener('visibilitychange', syncVideo);
   if (mobileDashboard) {

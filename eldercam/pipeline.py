@@ -31,6 +31,7 @@ PTZ_FIELDS = ("source", "host", "model", "onvif_port", "username", "password", "
 class Engine:
     def __init__(self, settings, store):
         self.settings, self.store = settings, store
+        self._started_at = time.time()
         cfg = settings.get()
         self.notifier = Notifier(settings, on_ack=self._telegram_ack, on_command=self._telegram_command)
         self.escalation = Escalation(settings, self.notifier, store)
@@ -190,7 +191,6 @@ class Engine:
             if previous_source is not None and (source is not previous_source or mode != previous_mode):
                 self.tracker.reset()
                 self._follow_track = None
-                self.analyzer.vanished = None
                 self.analyzer.suspend(now + 2.0)
                 last_proc = 0.0
             previous_source, previous_mode = source, mode
@@ -281,24 +281,27 @@ class Engine:
         severity = severity or SEVERITY.get(type_, "info")
         cfg = self.settings.get()
         key = f"{type_}:{zone or ''}"
-        cooldown = cfg["alerts"]["cooldown_s"] if severity != "critical" else 20
-        if time.time() - self._cooldowns.get(key, 0) < cooldown:
-            return None
-        self._cooldowns[key] = time.time()
+        if type_ not in FALL_TYPES and type_ != "recovered":
+            cooldown = cfg["alerts"]["cooldown_s"] if severity != "critical" else 20
+            if time.time() - self._cooldowns.get(key, 0) < cooldown:
+                return None
+            self._cooldowns[key] = time.time()
 
         ts = time.time()
         event_id = self.store.add_event(ts, type_, severity, title, message, track_id, zone)
         day_dir = MEDIA_DIR / date.today().isoformat()
-        day_dir.mkdir(parents=True, exist_ok=True)
         snapshot = None
         jpeg = jpeg or self.live_jpeg
         if jpeg:
-            snapshot = day_dir / f"event_{event_id}.jpg"
-            snapshot.write_bytes(jpeg)
-            self.store.update_event(event_id, snapshot=str(snapshot.relative_to(MEDIA_DIR)).replace("\\", "/"))
-        if cfg["recording"]["clips"] and severity in ("critical", "warning") and self.source and self.source.connected:
-            clip = day_dir / f"event_{event_id}.mp4"
-            self.recorder.record(clip, on_done=lambda p, eid=event_id: self._clip_done(eid, p))
+            path = day_dir / f"event_{event_id}.jpg"
+            try:
+                day_dir.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(jpeg)
+            except OSError:
+                log.warning("Could not save the snapshot for event %s", event_id, exc_info=True)
+            else:
+                snapshot = path
+                self.store.update_event(event_id, snapshot=path.relative_to(MEDIA_DIR).as_posix())
         if severity == "info" and type_ not in ("recovered",):
             self.store.update_event(event_id, status="resolved")
 
@@ -307,7 +310,7 @@ class Engine:
         self._publish(event)
         if type_ == "recovered":
             for e in self.store.open_critical():
-                if e["type"] in FALL_TYPES:
+                if e["type"] in FALL_TYPES and e["track_id"] == track_id and e["ts"] >= self._started_at:
                     self.store.update_event(e["id"], status="resolved", handled_by="Person got up",
                                             handled_ts=time.time())
                     self.escalation.stop(e["id"])
@@ -317,6 +320,9 @@ class Engine:
             self.escalation.start(event)
         elif severity == "warning" or type_ == "recovered":
             self.notifier.notify(event, snapshot)
+        if cfg["recording"]["clips"] and severity in ("critical", "warning") and self.source and self.source.connected:
+            clip = day_dir / f"event_{event_id}.mp4"
+            self.recorder.record(clip, on_done=lambda p, eid=event_id: self._clip_done(eid, p))
         return event
 
     def _clip_done(self, event_id: int, path) -> None:
@@ -336,9 +342,8 @@ class Engine:
         status = "false_alarm" if false_alarm else "acknowledged"
         self.store.update_event(event_id, status=status, handled_by=who, handled_ts=time.time())
         self.escalation.stop(event_id)
-        if false_alarm and event["type"] in FALL_TYPES:
-            self.analyzer.acknowledge_down()
-            self.analyzer.suppress_falls(time.time() + 600)
+        if false_alarm and event["type"] in FALL_TYPES and event["ts"] >= self._started_at:
+            self.analyzer.dismiss_fall(event["track_id"])
         self._publish(self.store.get_event(event_id))
         if event["severity"] == "critical":
             verb = "marked it as a false alarm" if false_alarm else "is handling it"

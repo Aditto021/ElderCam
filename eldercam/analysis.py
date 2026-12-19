@@ -134,7 +134,10 @@ class PersonState:
     posture: str = "unknown"
     posture_since: float = 0.0
     ref_height: float = 0.0
+    lying_since: float | None = None
     pending_fall_at: float | None = None
+    down: bool = False
+    fall_dismissed: bool = False
     hands_up_since: float | None = None
     help_reported: bool = False
     upright_since: float | None = None
@@ -156,8 +159,6 @@ class SceneAnalyzer:
     def __init__(self, settings: dict):
         self.settings = settings
         self.states: dict[int, PersonState] = {}
-        self.person_down = False
-        self.down_since: float | None = None
         self.last_active = None
         self.inactivity_reported = False
         self.last_seen_anyone = None
@@ -169,14 +170,15 @@ class SceneAnalyzer:
         self.multi_reported = False
         self.single_since: float | None = None
         self.suspend_until = 0.0
-        self.suppress_until = 0.0
-        self.down_clear_since: float | None = None
-        self.vanished: tuple[float, int] | None = None   # (last seen, track id) after a sudden drop
         self.stats = Counter()
         self.max_people = 0
 
     def configure(self, settings: dict) -> None:
         self.settings = settings
+
+    @property
+    def person_down(self) -> bool:
+        return any(st.down for st in tuple(self.states.values()))
 
     def suspend(self, until: float) -> None:
         """Pause fall analysis while the camera pans (the picture shifts and would look like movement)."""
@@ -185,6 +187,8 @@ class SceneAnalyzer:
             st.history.clear()
             st.samples.clear()
             st.pending_fall_at = None
+            st.last_drop_at = None
+            st.last_drop_ratio = 0.0
 
     def take_stats(self) -> dict:
         stats = dict(self.stats)
@@ -220,19 +224,25 @@ class SceneAnalyzer:
             if tid in active_ids:
                 continue
             gone_for = ts - st.last_seen
-            # A person who dropped fast and then vanished (fell behind furniture or out of frame).
-            if (gone_for >= 1.0 and self.vanished is None and not suspended and not st.in_rest
-                    and st.last_drop_at is not None and st.last_seen - st.last_drop_at <= fcfg["drop_window_s"]
-                    and (st.pending_fall_at is not None or st.last_drop_ratio >= fcfg["drop_ratio"] * 1.4)):
-                self.vanished = (st.last_seen, tid)
-            if gone_for > 3.0:  # keep state through short detection gaps
+            if gone_for >= 0.8:
+                st.upright_since = None
+            if not suspended and not st.down and not st.fall_dismissed and not st.in_rest:
+                drop = (st.last_drop_at is not None and st.last_seen - st.last_drop_at <= fcfg["drop_window_s"]
+                        and st.last_drop_ratio >= fcfg["drop_ratio"] * 1.4)
+                suspected_at = st.pending_fall_at if st.pending_fall_at is not None else st.last_seen
+                if (st.pending_fall_at is not None or drop) and gone_for >= 1.0 \
+                        and ts - suspected_at >= fcfg["confirm_s"]:
+                    st.down = True
+                    events.append(Event("fall", "Fall detected",
+                                        f"Person {tid} dropped suddenly and is no longer visible standing "
+                                        "(may be on the floor behind furniture or out of view).", tid))
+            # An unseen person's stored alert remains open for a carer to handle.
+            if gone_for > (60.0 if st.down else max(3.0, fcfg["confirm_s"] + 1.0)):
                 del self.states[tid]
 
         scene_movement = 0.0
         anyone_in_bed = False
         anyone_outside_bed = False
-        any_upright_long = False
-        anyone_on_floor = False
 
         for track in tracks:
             st = self.states.setdefault(track.id, PersonState(posture_since=ts))
@@ -267,8 +277,11 @@ class SceneAnalyzer:
                 anyone_in_bed = True
             else:
                 anyone_outside_bed = True
-            if st.posture == "lying" and not in_rest:
-                anyone_on_floor = True
+            if info.posture == "lying" and not in_rest:
+                if st.lying_since is None:
+                    st.lying_since = ts
+            elif info.posture != "unknown" or in_rest:
+                st.lying_since = None
 
             if not suspended:
                 st.history.append((ts, st.posture, info.head_y))
@@ -285,16 +298,17 @@ class SceneAnalyzer:
                 # Sat down in a controlled way (stable sitting >= 1 s): not a fall, even if they lie down next.
                 if st.posture == "sitting" and ts - st.posture_since >= 1.0:
                     st.last_drop_at = None
-                events += self._fall_logic(track.id, st, info, ts, ref_h, in_rest, fcfg)
-            if st.posture == "standing" and self.vanished and ts - self.vanished[0] > 0.5 \
-                    and ts - st.posture_since >= 0.5:
-                self.vanished = None  # someone is standing: the vanished person got up (or help is there)
+                events += self._fall_logic(track.id, st, ts, fcfg)
 
             # Upright tracking for recovery.
-            if st.posture in ("standing", "sitting"):
+            if st.posture in ("standing", "sitting") and info.posture in ("standing", "sitting"):
                 st.upright_since = st.upright_since or ts
-                if ts - st.upright_since >= fcfg["recover_s"]:
-                    any_upright_long = True
+                if not suspended and ts - st.upright_since >= fcfg["recover_s"]:
+                    st.fall_dismissed = False
+                    if st.down:
+                        st.down = False
+                        events.append(Event("recovered", "Person is up again",
+                                            "The person who was on the floor is now standing or sitting.", track.id))
             else:
                 st.upright_since = None
 
@@ -326,70 +340,38 @@ class SceneAnalyzer:
                 "movement": round(st.movement, 3),
                 "zones": sorted(st.zones),
                 "resting": in_rest,
-                "alert": self.person_down and st.posture == "lying",
+                "alert": st.down and st.posture == "lying",
                 "hands_up": info.hands_up,
             })
-
-        # Recovery: only one person present and they have been upright for a while.
-        if self.person_down and any_upright_long and len(tracks) == 1:
-            self.person_down = False
-            self.down_since = None
-            events.append(Event("recovered", "Person is up again",
-                                "The person who was on the floor is now standing or sitting.", tracks[0].id))
-
-        # Person dropped suddenly and vanished, and nobody has stood up since.
-        if self.vanished and not self.person_down and ts >= self.suppress_until \
-                and ts - self.vanished[0] >= fcfg["confirm_s"] + 1.0:
-            tid = self.vanished[1]
-            self.vanished = None
-            self.person_down, self.down_since = True, ts
-            events.append(Event("fall", "Fall detected",
-                                f"Person {tid} dropped suddenly and is no longer visible standing "
-                                "(may be on the floor behind furniture or out of view).", tid))
-        elif self.vanished and ts - self.vanished[0] > 60:
-            self.vanished = None
-
-        # Nobody on the floor for a minute (e.g. helped into bed): allow new fall alerts again.
-        # Open alerts and their escalation are unaffected; only a carer can close those.
-        if self.person_down and not anyone_on_floor:
-            self.down_clear_since = self.down_clear_since or ts
-            if ts - self.down_clear_since >= 60:
-                self.person_down = False
-                self.down_since = None
-        else:
-            self.down_clear_since = None
 
         events += self._scene_rules(tracks, ts, now, night, scene_movement,
                                     anyone_in_bed, anyone_outside_bed, dt)
         return AnalysisResult(events, people, scene_movement, self.person_down)
 
     # ------------------------------------------------------------------ falls
-    def _fall_logic(self, tid, st: PersonState, info: PoseInfo, ts, ref_h, in_rest, fcfg) -> list[Event]:
-        events = []
-        if st.posture != "lying" or ts < self.suppress_until:
+    def _fall_logic(self, tid, st: PersonState, ts, fcfg) -> list[Event]:
+        if st.lying_since is None or st.down or st.fall_dismissed:
             st.pending_fall_at = None
-            return events
+            return []
+        if st.posture != "lying":
+            return []
 
-        lying_for = ts - st.posture_since
+        lying_for = ts - st.lying_since
         # Lying shortly after a sudden head drop = probable fall; confirm if they stay down.
         if st.pending_fall_at is None and st.last_drop_at is not None \
-                and st.posture_since - st.last_drop_at <= fcfg["drop_window_s"] \
-                and lying_for <= fcfg["drop_window_s"] + 1:
-            st.pending_fall_at = st.posture_since
+                and abs(st.lying_since - st.last_drop_at) <= fcfg["drop_window_s"]:
+            st.pending_fall_at = st.lying_since
 
-        if (st.pending_fall_at is not None and not self.person_down
-                and ts - st.pending_fall_at >= fcfg["confirm_s"]):
+        if st.pending_fall_at is not None and ts - st.pending_fall_at >= fcfg["confirm_s"]:
             st.pending_fall_at = None
-            if not in_rest:
-                self.person_down, self.down_since = True, ts
-                events.append(Event("fall", "Fall detected",
-                                    f"Person {tid} fell and is lying on the floor.", tid))
+            st.down = True
+            return [Event("fall", "Fall detected", f"Person {tid} fell and is lying on the floor.", tid)]
 
-        if not self.person_down and not in_rest and lying_for >= fcfg["floor_alert_s"]:
-            self.person_down, self.down_since = True, ts
-            events.append(Event("on_floor", "Person lying on the floor",
-                                f"Person {tid} has been lying outside the bed for {int(lying_for)} seconds.", tid))
-        return events
+        if st.pending_fall_at is None and lying_for >= fcfg["floor_alert_s"]:
+            st.down = True
+            return [Event("on_floor", "Person lying on the floor",
+                          f"Person {tid} has been lying outside the bed for {int(lying_for)} seconds.", tid)]
+        return []
 
     # ------------------------------------------------------------------ zones
     def _zone_rules(self, tid, st: PersonState, info: PoseInfo, ts, w, h, night) -> list[Event]:
@@ -482,10 +464,10 @@ class SceneAnalyzer:
                     self.multi_reported = False
         return events
 
-    def acknowledge_down(self) -> None:
-        """Called when a carer marks a false alarm, so new incidents can be detected again."""
-        self.person_down = False
-        self.down_since = None
-
-    def suppress_falls(self, until: float) -> None:
-        self.suppress_until = until
+    def dismiss_fall(self, track_id: int | None) -> None:
+        """Dismiss this person's current incident until they are upright again."""
+        st = self.states.get(track_id)
+        if st is not None:
+            st.down = False
+            st.fall_dismissed = True
+            st.pending_fall_at = None
