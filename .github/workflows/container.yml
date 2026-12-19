@@ -48,4 +48,7 @@ jobs:
               assert client.get("/connect").is_redirect
               assert client.get("/dashboard").is_redirect
               assert client.get("/api/status").status_code == 401
+              assert client.get("/mobile").status_code == 200
+              assert client.get("/static/mobile.js").status_code == 200
+              assert client.get("/api/mobile/session").status_code == 503
           PY

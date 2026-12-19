@@ -26,6 +26,8 @@ Administrators can use Listen, Talk, and the white camera light from Live. The l
 3. Configure `alerts.email` with your SMTP host, STARTTLS port, and sender. Supply its username and password when the mail provider requires authentication. The mobile code is sent directly to the approved address, independently of the email alert toggle and recipient list. Restart the service after editing `data/settings.json`.
 4. Open `https://YOUR_ELDERCAM_HOST/mobile` to check the server-side app. Request a sign-in code and match the reference shown in the app to the email. Each code is valid for five minutes and can be used once. Removing an address from `approved` and restarting the server revokes mobile access.
 
+Check the exact hostname you plan to use in `ELDERCAM_ORIGIN`. A signed-out `GET /api/mobile/session` should return `401` once mobile access is enabled. A `503` means mobile sign-in is still disabled. A `403` with an HTTPS error means the service did not recognize the original request as HTTPS. Keep the proxy trust limited to the reverse proxy addresses. A `404` on `/mobile` means that hostname is not serving the updated FastAPI service.
+
 ## Build the apps
 
 Use Flutter from this directory. `ELDERCAM_ORIGIN` is the exact service origin, without a path. It defaults to `https://eldercam.live`. The iOS project targets iOS 16 and later.

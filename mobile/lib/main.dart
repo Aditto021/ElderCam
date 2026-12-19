@@ -41,10 +41,11 @@ class ElderCamWindow extends StatefulWidget {
 class _ElderCamWindowState extends State<ElderCamWindow>
     with WidgetsBindingObserver {
   static const _paths = {'/mobile', '/mobile/dashboard'};
+  static const _connectionError = 'Check your connection and try again.';
   final Uri? _origin = _serverOrigin();
   late final WebViewController _web;
   bool _loading = true;
-  bool _failed = false;
+  String? _failure;
   bool _paused = false;
 
   static Uri? _serverOrigin() {
@@ -94,15 +95,29 @@ class _ElderCamWindowState extends State<ElderCamWindow>
             request.isMainFrame && _allows(request.url)
             ? NavigationDecision.navigate
             : NavigationDecision.prevent,
-        onPageStarted: (_) => _state(loading: true, failed: false),
+        onPageStarted: (_) => _state(loading: true),
         onPageFinished: (_) {
-          if (_failed) return;
-          _state(loading: false, failed: false);
+          if (_failure != null) return;
+          _state(loading: false);
           if (_paused) unawaited(_dispatch('eldercam-pause'));
+        },
+        onHttpError: (error) {
+          final requestUrl = error.request?.uri;
+          if (!_loading || (requestUrl != null && !_allows('$requestUrl'))) {
+            return;
+          }
+          final status = error.response?.statusCode;
+          if (status == null || status < 400) return;
+          _state(
+            loading: false,
+            failure: status == 404
+                ? 'Mobile access is unavailable at this ElderCam address.'
+                : 'The ElderCam service is temporarily unavailable.',
+          );
         },
         onWebResourceError: (error) {
           if (error.isForMainFrame == true) {
-            _state(loading: false, failed: true);
+            _state(loading: false, failure: _connectionError);
           }
         },
       ),
@@ -111,19 +126,19 @@ class _ElderCamWindowState extends State<ElderCamWindow>
   }
 
   Future<void> _loadHome() async {
-    _state(loading: true, failed: false);
+    _state(loading: true);
     try {
       await _web.loadRequest(_origin!.replace(path: '/mobile'));
     } catch (_) {
-      _state(loading: false, failed: true);
+      _state(loading: false, failure: _connectionError);
     }
   }
 
-  void _state({required bool loading, required bool failed}) {
+  void _state({required bool loading, String? failure}) {
     if (!mounted) return;
     setState(() {
       _loading = loading;
-      _failed = failed;
+      _failure = failure;
     });
   }
 
@@ -186,7 +201,7 @@ class _ElderCamWindowState extends State<ElderCamWindow>
                 alignment: Alignment.topCenter,
                 child: LinearProgressIndicator(),
               ),
-            if (_failed || invalid)
+            if (_failure != null || invalid)
               Positioned.fill(
                 child: ColoredBox(
                   color: Theme.of(context).colorScheme.surface,
@@ -206,7 +221,7 @@ class _ElderCamWindowState extends State<ElderCamWindow>
                           Text(
                             invalid
                                 ? 'The configured ElderCam address is invalid.'
-                                : 'Check your connection and try again.',
+                                : _failure!,
                             textAlign: TextAlign.center,
                           ),
                           if (!invalid) ...[
